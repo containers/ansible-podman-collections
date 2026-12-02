@@ -64,8 +64,12 @@ def run_generate_systemd_command(module, module_params, name, version):
     ]
     sysconf = module_params["generate_systemd"]
     gt4ver = LooseVersion(version) >= LooseVersion("4.0.0")
-    if sysconf.get("restart_policy"):
-        if sysconf.get("restart_policy") not in [
+    restart_policy = sysconf.get("restart_policy")
+    # generate_systemd has no suboption spec, so an unquoted YAML `no` arrives as boolean False.
+    if restart_policy is False:
+        restart_policy = "no"
+    if restart_policy:
+        if restart_policy not in [
             "no",
             "on-success",
             "on-failure",
@@ -77,9 +81,9 @@ def run_generate_systemd_command(module, module_params, name, version):
             module.fail_json(
                 'Restart policy for systemd unit file is "%s" and must be one of: '
                 '"no", "on-success", "on-failure", "on-abnormal", "on-watchdog", "on-abort", or "always"'
-                % sysconf.get("restart_policy")
+                % restart_policy
             )
-        command.extend(["--restart-policy", sysconf["restart_policy"]])
+        command.extend(["--restart-policy", restart_policy])
     if sysconf.get("restart_sec") is not None:
         command.extend(["--restart-sec=%s" % sysconf["restart_sec"]])
     if (sysconf.get("stop_timeout") is not None) or (sysconf.get("time") is not None):
