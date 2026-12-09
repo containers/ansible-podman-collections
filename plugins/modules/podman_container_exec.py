@@ -192,6 +192,7 @@ def run_container_exec(module: AnsibleModule) -> dict:
         "changed": changed,
         "podman_command": exec_options,
         "rc": rc,
+        "failed": rc != 0,
         "stdout": stdout,
         "stderr": stderr,
     }
