@@ -468,6 +468,8 @@ class PodmanNetworkDefaults:
 
 
 class PodmanNetworkDiff:
+    DEFAULT_MODES = {"ipvlan": "l2", "macvlan": "bridge"}
+
     def __init__(self, module, info, podman_version):
         self.module = module
         self.version = podman_version
@@ -743,6 +745,10 @@ class PodmanNetworkDiff:
                     before_val = self.info.get("network_interface")
                 elif key == "driver_mtu":
                     before_val = opts_info.get("mtu")
+                elif key == "mode":
+                    # Podman only stores "mode" when it was given. Without it
+                    # netavark uses the driver default (ipvlan: l2, macvlan: bridge).
+                    before_val = opts_info.get("mode") or self.DEFAULT_MODES.get(self.info.get("driver"))
                 else:
                     before_val = opts_info.get(key)
                 after_val = str(value).lower()
