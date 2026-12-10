@@ -1055,6 +1055,67 @@
         - test-parent-net
         - test-bridge-name-net
 
+    # ===== opt.mode default idempotency tests (issue 1084) =====
+    - name: Remove default mode test network
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-default-mode-net
+        state: absent
+
+    - name: Create ipvlan network without opt mode
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-default-mode-net
+        state: present
+        driver: ipvlan
+        opt:
+          parent: lo
+        net_config:
+          - subnet: 10.129.0.0/18
+            gateway: 10.129.0.1
+      register: default_mode_net1
+
+    - name: Create the same ipvlan network with the default opt mode l2
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-default-mode-net
+        state: present
+        driver: ipvlan
+        opt:
+          parent: lo
+          mode: l2
+        net_config:
+          - subnet: 10.129.0.0/18
+            gateway: 10.129.0.1
+      register: default_mode_net2
+
+    - name: Change opt mode to l3
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-default-mode-net
+        state: present
+        driver: ipvlan
+        opt:
+          parent: lo
+          mode: l3
+        net_config:
+          - subnet: 10.129.0.0/18
+            gateway: 10.129.0.1
+      register: default_mode_net3
+
+    - name: Check opt mode default idempotency
+      assert:
+        that:
+          - default_mode_net1 is changed
+          - default_mode_net2 is not changed
+          - default_mode_net3 is changed
+
+    - name: Remove default mode test network
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-default-mode-net
+        state: absent
+
     - name: Test ip_range diff
       include_tasks: test_ip_range_diff.yml
 
