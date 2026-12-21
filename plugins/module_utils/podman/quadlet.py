@@ -869,7 +869,10 @@ def create_quadlet_state(module, issuer, params=None):
     # Let's detect which user is running
     user = "root" if os.geteuid() == 0 else "user"
     quadlet_dir = params.get("quadlet_dir")
-    if not quadlet_dir:
+    if quadlet_dir:
+        # podman_containers options bypass AnsibleModule type=path processing
+        quadlet_dir = os.path.expanduser(os.path.expandvars(quadlet_dir))
+    else:
         if user == "root":
             quadlet_dir = QUADLET_ROOT_PATH
         else:

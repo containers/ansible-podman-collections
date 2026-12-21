@@ -50,7 +50,7 @@ from ..module_utils.podman.podman_container_lib import PodmanManager  # noqa: F4
 from ..module_utils.podman.podman_container_lib import set_container_opts  # noqa: F402
 
 
-def combine(results):
+def combine(results, names=None):
     changed = any(i.get("changed", False) for i in results)
     failed = any(i.get("failed", False) for i in results)
     actions = []
@@ -60,7 +60,7 @@ def combine(results):
     diffs = {}
     stderr = ""
     stdout = ""
-    for i in results:
+    for idx, i in enumerate(results):
         if "actions" in i and i["actions"]:
             actions += i["actions"]
         if "podman_actions" in i and i["podman_actions"]:
@@ -69,8 +69,12 @@ def combine(results):
             containers.append(i["container"])
         if "podman_version" in i:
             podman_version = i["podman_version"]
-        if "diff" in i:
-            diffs[i["container"]["Name"]] = i["diff"]
+        if i.get("diff"):
+            # state=quadlet results carry no container info, fall back to the requested name
+            key = (i.get("container") or {}).get("Name")
+            if not key:
+                key = names[idx] if names and idx < len(names) and names[idx] else "container%d" % idx
+            diffs[key] = i["diff"]
         if "stderr" in i:
             stderr += i["stderr"]
         if "stdout" in i:
@@ -90,8 +94,8 @@ def combine(results):
     if diffs:
         before = after = ""
         for k, v in diffs.items():
-            before += "".join([str(k), ": ", str(v["before"]), "\n"])
-            after += "".join([str(k), ": ", str(v["after"]), "\n"])
+            before += "".join([str(k), ": ", str(v.get("before", "")), "\n"])
+            after += "".join([str(k), ": ", str(v.get("after", "")), "\n"])
         total["diff"] = {"before": before, "after": after}
     return total
 
@@ -112,15 +116,17 @@ def main():
     # work on input vars
 
     results = []
+    names = []
     for container in module.params["containers"]:
         options_dict = set_container_opts(container)
         options_dict["debug"] = module.params["debug"] or options_dict["debug"]
         test_input = check_input_strict(options_dict)
         if test_input:
             module.fail_json(msg="Failed to run container %s because: %s" % (options_dict["name"], test_input))
+        names.append(options_dict["name"])
         res = PodmanManager(module, options_dict).execute()
         results.append(res)
-    total_results = combine(results)
+    total_results = combine(results, names)
     module.exit_json(**total_results)
 
 

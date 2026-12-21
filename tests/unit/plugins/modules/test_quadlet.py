@@ -2,6 +2,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import os
+
 import pytest
 
 from ansible_collections.containers.podman.plugins.module_utils.podman.podman_container_lib import (
@@ -11,6 +13,7 @@ from ansible_collections.containers.podman.plugins.module_utils.podman.podman_co
 from ansible_collections.containers.podman.plugins.module_utils.podman.quadlet import (
     ContainerQuadlet,
 )
+from ansible_collections.containers.podman.plugins.modules.podman_containers import combine
 
 
 def container_params(**overrides):
@@ -76,3 +79,60 @@ def test_podman_containers_quadlet_filename(tmp_path):
     params = container_params(quadlet_dir=str(tmp_path), quadlet_filename="custom")
     outer = {"containers": [params], "debug": False}
     assert make_quadlet_file(params, outer, tmp_path) == ["custom.container"]
+
+
+def run_containers_quadlet(params, outer, tmp_path):
+    """Mimic podman_containers main() for a single container: execute, then combine."""
+    manager = PodmanManager.__new__(PodmanManager)
+    manager.module = FakeModule(outer)
+    manager.module_params = params
+    manager.results = {"changed": False, "actions": [], "container": {}}
+    manager.make_quadlet()
+    return manager.results
+
+
+def test_podman_containers_combine_quadlet_idempotent(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+    params = container_params(quadlet_dir=str(tmp_path), quadlet_filename="custom")
+    outer = {"containers": [params], "debug": False}
+
+    first = combine([run_containers_quadlet(params, outer, tmp_path)], [params["name"]])
+    assert first["changed"] is True
+    assert first["containers"] == []
+    assert "testcont:" in first["diff"]["after"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["custom.container"]
+
+    second = combine([run_containers_quadlet(params, outer, tmp_path)], [params["name"]])
+    assert second["changed"] is False
+    assert "diff" not in second
+
+
+def test_podman_containers_combine_quadlet_without_names(tmp_path, monkeypatch):
+    # combine() must not crash on a quadlet result (empty "container") even without explicit names
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+    params = container_params(quadlet_dir=str(tmp_path), quadlet_filename="custom")
+    outer = {"containers": [params], "debug": False}
+    result = combine([run_containers_quadlet(params, outer, tmp_path)])
+    assert result["changed"] is True
+    assert "diff" in result
+
+
+def test_combine_skips_empty_diff():
+    result = combine([{"changed": False, "diff": {}}], ["c1"])
+    assert "diff" not in result
+
+
+def test_combine_podman_container_diff_keeps_container_name():
+    diff = {"before": "a", "after": "b"}
+    result = combine([{"changed": True, "container": {"Name": "c1"}, "diff": diff}], ["other"])
+    assert result["diff"] == {"before": "c1: a\n", "after": "c1: b\n"}
+
+
+def test_quadlet_dir_expands_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    params = container_params(quadlet_dir="~/q", quadlet_filename="custom")
+    outer = {"containers": [params], "debug": False}
+    run_containers_quadlet(params, outer, tmp_path)
+    assert (tmp_path / "q" / "custom.container").exists()
