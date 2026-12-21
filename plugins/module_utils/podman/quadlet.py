@@ -849,8 +849,14 @@ def check_quadlet_directory(module, quadlet_dir):
         module.fail_json(msg="Directory for quadlet_file is not writable: %s" % quadlet_dir)
 
 
-def create_quadlet_state(module, issuer):
-    """Create a quadlet file for the specified issuer."""
+def create_quadlet_state(module, issuer, params=None):
+    """Create a quadlet file for the specified issuer.
+
+    ``params`` defaults to ``module.params``; modules that handle several
+    resources per task (e.g. podman_containers) pass the per-resource options.
+    """
+    if params is None:
+        params = module.params
     class_map = {
         "build": BuildQuadlet,
         "container": ContainerQuadlet,
@@ -862,20 +868,20 @@ def create_quadlet_state(module, issuer):
     }
     # Let's detect which user is running
     user = "root" if os.geteuid() == 0 else "user"
-    quadlet_dir = module.params.get("quadlet_dir")
+    quadlet_dir = params.get("quadlet_dir")
     if not quadlet_dir:
         if user == "root":
             quadlet_dir = QUADLET_ROOT_PATH
         else:
             quadlet_dir = os.path.expanduser(QUADLET_NON_ROOT_PATH)
     # Create a filename based on the issuer
-    if not module.params.get("name") and not module.params.get("quadlet_filename"):
+    if not params.get("name") and not params.get("quadlet_filename"):
         module.fail_json(msg=f"Filename for {issuer} is required for creating a quadlet file.")
     if issuer == "image" or issuer == "build":
-        name = module.params["name"].split("/")[-1].split(":")[0]
+        name = params["name"].split("/")[-1].split(":")[0]
     else:
-        name = module.params.get("name")
-    quad_file_name = module.params["quadlet_filename"]
+        name = params.get("name")
+    quad_file_name = params["quadlet_filename"]
     if quad_file_name and not quad_file_name.endswith(f".{issuer}"):
         quad_file_name = f"{quad_file_name}.{issuer}"
     filename = quad_file_name or f"{name}.{issuer}"
@@ -884,12 +890,12 @@ def create_quadlet_state(module, issuer):
     if not module.check_mode:
         check_quadlet_directory(module, quadlet_dir)
     # Specify file permissions
-    mode = module.params.get("quadlet_file_mode", None)
+    mode = params.get("quadlet_file_mode", None)
     if mode is None and not os.path.exists(quadlet_file_path):
         # default mode for new quadlet file only
         mode = "0640"
     # Check if file already exists and if it's different
-    quadlet = class_map[issuer](module.params)
+    quadlet = class_map[issuer](params)
     quadlet_content = quadlet.create_quadlet_content()
     file_diff = compare_systemd_file_content(quadlet_file_path, quadlet_content)
     if bool(file_diff):

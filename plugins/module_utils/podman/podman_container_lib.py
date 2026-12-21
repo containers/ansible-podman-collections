@@ -2021,7 +2021,7 @@ class PodmanManager:
         self.results.update({"container": {}, "podman_actions": self.container.actions})
 
     def make_quadlet(self):
-        results_update = create_quadlet_state(self.module, "container")
+        results_update = create_quadlet_state(self.module, "container", self.module_params)
         self.results.update(results_update)
 
     def execute(self):
