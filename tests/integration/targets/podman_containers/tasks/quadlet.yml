@@ -1,0 +1,531 @@
+---
+# Functional tests for podman_containers with state=quadlet.
+# Unlike the unit tests, these go through the real module path:
+# argument handling in main(), set_container_opts() defaults,
+# result combining in combine() and quadlet file writing.
+- name: Test podman_containers with quadlet state
+  block:
+    - name: Set quadlet test facts
+      ansible.builtin.set_fact:
+        quadlet_tilde_dir: "~/podman-containers-quadlet-test"
+        quadlet_default_dir: >-
+          {{ '/etc/containers/systemd' if ansible_user_id | default('') == 'root'
+             else '~/.config/containers/systemd' }}
+
+    - name: Create temporary quadlet directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: podman-containers-quadlet
+      register: quadlet_tempdir
+
+    - name: Set temporary quadlet directory fact
+      ansible.builtin.set_fact:
+        quadlet_test_dir: "{{ quadlet_tempdir.path }}"
+
+    - name: Remove leftovers from previous quadlet test runs
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ quadlet_tilde_dir }}"
+        - "{{ quadlet_default_dir }}/quadlet-multi-default-dir.container"
+
+    - name: Remove leftover mixed-state containers from previous runs
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-started
+            state: absent
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-absent
+            state: absent
+            executable: "{{ test_executable | default('podman') }}"
+
+    # Several quadlet containers in one task: default filename,
+    # quadlet_filename without suffix and with the .container suffix.
+    - name: Create several quadlet containers in one task
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-default
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            env:
+              QUADLET_MULTI: default
+            publish:
+              - "19090:80"
+            volumes:
+              - /tmp:/data
+            restart_policy: always
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_options:
+              - AutoUpdate=registry
+              - |
+                [Install]
+                WantedBy=default.target
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-custom
+            image: alpine:3.19
+            state: quadlet
+            command: sleep 2d
+            env:
+              QUADLET_MULTI: custom
+            publish:
+              - "19091:81"
+            volumes:
+              - /tmp:/custom
+            restart_policy: on-failure
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-custom-file
+            quadlet_file_mode: "0644"
+            quadlet_options:
+              - AutoUpdate=local
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-suffix
+            image: alpine
+            state: quadlet
+            command: sleep 3d
+            env:
+              QUADLET_MULTI: suffix
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-suffix-file.container
+            quadlet_file_mode: "0600"
+            executable: "{{ test_executable | default('podman') }}"
+      register: quadlet_multi
+
+    - name: Check quadlet files created in one task
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ quadlet_test_dir }}/quadlet-multi-default.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-custom-file.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-suffix-file.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-suffix-file.container.container"
+      register: quadlet_files
+
+    - name: Assert quadlet creation, filenames, modes and diff entries
+      ansible.builtin.assert:
+        that:
+          - quadlet_multi is changed
+          - quadlet_files.results[0].stat.exists
+          - quadlet_files.results[1].stat.exists
+          - quadlet_files.results[2].stat.exists
+          # quadlet_filename already ending in .container gets no double suffix
+          - not quadlet_files.results[3].stat.exists
+          # default mode for a new quadlet file and explicit quadlet_file_mode
+          - quadlet_files.results[0].stat.mode == '0640'
+          - quadlet_files.results[1].stat.mode == '0644'
+          - quadlet_files.results[2].stat.mode == '0600'
+          # the combined diff has an entry per container
+          - "'quadlet-multi-default:' in quadlet_multi.diff.after"
+          - "'quadlet-multi-custom:' in quadlet_multi.diff.after"
+          - "'quadlet-multi-suffix:' in quadlet_multi.diff.after"
+        fail_msg: Creating several quadlet containers in one task failed!
+        success_msg: Creating several quadlet containers in one task passed!
+
+    - name: Read generated quadlet files
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ quadlet_test_dir }}/quadlet-multi-default.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-custom-file.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-suffix-file.container"
+      register: quadlet_contents
+
+    - name: Decode generated quadlet files
+      ansible.builtin.set_fact:
+        quadlet_default_content: "{{ quadlet_contents.results[0].content | b64decode }}"
+        quadlet_custom_content: "{{ quadlet_contents.results[1].content | b64decode }}"
+        quadlet_suffix_content: "{{ quadlet_contents.results[2].content | b64decode }}"
+
+    - name: Assert quadlet file contents and no option leaking between containers
+      ansible.builtin.assert:
+        that:
+          - "'[Container]' in quadlet_default_content"
+          - "'ContainerName=quadlet-multi-default' in quadlet_default_content"
+          - "'Image=alpine' in quadlet_default_content"
+          - "'Exec=sleep 1d' in quadlet_default_content"
+          - "'PublishPort=19090:80' in quadlet_default_content"
+          - "'Environment=QUADLET_MULTI=default' in quadlet_default_content"
+          - "'Volume=/tmp:/data' in quadlet_default_content"
+          - "'AutoUpdate=registry' in quadlet_default_content"
+          - "'[Service]' in quadlet_default_content"
+          - "'Restart=always' in quadlet_default_content"
+          - "'[Install]' in quadlet_default_content"
+          - "'WantedBy=default.target' in quadlet_default_content"
+          # Restart= belongs to [Service], [Install] comes after it
+          - >-
+            quadlet_default_content.splitlines().index('[Service]') <
+            quadlet_default_content.splitlines().index('Restart=always')
+          - >-
+            quadlet_default_content.splitlines().index('Restart=always') <
+            quadlet_default_content.splitlines().index('[Install]')
+          - "'ContainerName=quadlet-multi-custom' in quadlet_custom_content"
+          - "'Image=alpine:3.19' in quadlet_custom_content"
+          - "'Exec=sleep 2d' in quadlet_custom_content"
+          - "'PublishPort=19091:81' in quadlet_custom_content"
+          - "'Environment=QUADLET_MULTI=custom' in quadlet_custom_content"
+          - "'Volume=/tmp:/custom' in quadlet_custom_content"
+          - "'AutoUpdate=local' in quadlet_custom_content"
+          - "'Restart=on-failure' in quadlet_custom_content"
+          - "'ContainerName=quadlet-multi-suffix' in quadlet_suffix_content"
+          - "'Environment=QUADLET_MULTI=suffix' in quadlet_suffix_content"
+          # options of one container must not leak into the others
+          - "'QUADLET_MULTI=custom' not in quadlet_default_content"
+          - "'19091' not in quadlet_default_content"
+          - "'/custom' not in quadlet_default_content"
+          - "'AutoUpdate=local' not in quadlet_default_content"
+          - "'QUADLET_MULTI=default' not in quadlet_custom_content"
+          - "'19090' not in quadlet_custom_content"
+          - "'AutoUpdate=registry' not in quadlet_custom_content"
+          - "'WantedBy=default.target' not in quadlet_custom_content"
+          - "'QUADLET_MULTI=default' not in quadlet_suffix_content"
+          - "'QUADLET_MULTI=custom' not in quadlet_suffix_content"
+          - "'PublishPort=' not in quadlet_suffix_content"
+          - "'Restart=' not in quadlet_suffix_content"
+        fail_msg: Quadlet file contents test failed!
+        success_msg: Quadlet file contents test passed!
+
+    # Optional: validate the generated files with podman's quadlet
+    # generator, which catches invalid keys. Skipped when the
+    # generator binary is not installed in a known location.
+    - name: Look for the podman quadlet generator
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/libexec/podman/quadlet
+        - /usr/lib/systemd/system-generators/podman-system-generator
+      register: quadlet_generator_candidates
+
+    - name: Set quadlet generator path fact
+      ansible.builtin.set_fact:
+        quadlet_generator_path: >-
+          {{ quadlet_generator_candidates.results | selectattr('stat.exists')
+             | map(attribute='item') | list | first | default('') }}
+
+    - name: Validate generated quadlets with the podman generator
+      ansible.builtin.command: "{{ quadlet_generator_path }} -dryrun -user"
+      environment:
+        QUADLET_UNIT_DIRS: "{{ quadlet_test_dir }}"
+      register: quadlet_generator
+      changed_when: false
+      failed_when: quadlet_generator.rc != 0 or 'unsupported' in quadlet_generator.stderr | lower
+      when: quadlet_generator_path | length > 0
+
+    - name: Create the same quadlet containers again (idempotency)
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-default
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            env:
+              QUADLET_MULTI: default
+            publish:
+              - "19090:80"
+            volumes:
+              - /tmp:/data
+            restart_policy: always
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_options:
+              - AutoUpdate=registry
+              - |
+                [Install]
+                WantedBy=default.target
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-custom
+            image: alpine:3.19
+            state: quadlet
+            command: sleep 2d
+            env:
+              QUADLET_MULTI: custom
+            publish:
+              - "19091:81"
+            volumes:
+              - /tmp:/custom
+            restart_policy: on-failure
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-custom-file
+            quadlet_file_mode: "0644"
+            quadlet_options:
+              - AutoUpdate=local
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-suffix
+            image: alpine
+            state: quadlet
+            command: sleep 3d
+            env:
+              QUADLET_MULTI: suffix
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-suffix-file.container
+            quadlet_file_mode: "0600"
+            executable: "{{ test_executable | default('podman') }}"
+      register: quadlet_multi_again
+
+    - name: Assert quadlet idempotency
+      ansible.builtin.assert:
+        that:
+          - quadlet_multi_again is not changed
+          - (quadlet_multi_again.diff | default({})) == {}
+        fail_msg: Quadlet idempotency test failed!
+        success_msg: Quadlet idempotency test passed!
+
+    - name: Stat quadlet files before changing one container
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - "{{ quadlet_test_dir }}/quadlet-multi-default.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-custom-file.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-suffix-file.container"
+      register: quadlet_stat_before
+
+    - name: Change only one quadlet container
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-default
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            env:
+              QUADLET_MULTI: default
+            publish:
+              - "19090:80"
+            volumes:
+              - /tmp:/data
+            restart_policy: always
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_options:
+              - AutoUpdate=registry
+              - |
+                [Install]
+                WantedBy=default.target
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-custom
+            image: alpine:3.19
+            state: quadlet
+            command: sleep 2d
+            env:
+              QUADLET_MULTI: changed
+            publish:
+              - "19091:81"
+            volumes:
+              - /tmp:/custom
+            restart_policy: on-failure
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-custom-file
+            quadlet_file_mode: "0644"
+            quadlet_options:
+              - AutoUpdate=local
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-suffix
+            image: alpine
+            state: quadlet
+            command: sleep 3d
+            env:
+              QUADLET_MULTI: suffix
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-suffix-file.container
+            quadlet_file_mode: "0600"
+            executable: "{{ test_executable | default('podman') }}"
+      register: quadlet_multi_changed
+
+    - name: Stat quadlet files after changing one container
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - "{{ quadlet_test_dir }}/quadlet-multi-default.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-custom-file.container"
+        - "{{ quadlet_test_dir }}/quadlet-multi-suffix-file.container"
+      register: quadlet_stat_after
+
+    - name: Assert only the changed quadlet file was rewritten
+      ansible.builtin.assert:
+        that:
+          - quadlet_multi_changed is changed
+          - "'quadlet-multi-custom:' in quadlet_multi_changed.diff.after"
+          - "'QUADLET_MULTI=changed' in quadlet_multi_changed.diff.after"
+          - "'quadlet-multi-default:' not in quadlet_multi_changed.diff.after"
+          - "'quadlet-multi-suffix:' not in quadlet_multi_changed.diff.after"
+          - quadlet_stat_after.results[0].stat.checksum == quadlet_stat_before.results[0].stat.checksum
+          - quadlet_stat_after.results[1].stat.checksum != quadlet_stat_before.results[1].stat.checksum
+          - quadlet_stat_after.results[2].stat.checksum == quadlet_stat_before.results[2].stat.checksum
+        fail_msg: Changing one quadlet container test failed!
+        success_msg: Changing one quadlet container test passed!
+
+    - name: Change one quadlet container in check mode
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-default
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            env:
+              QUADLET_MULTI: default
+            publish:
+              - "19090:80"
+            volumes:
+              - /tmp:/data
+            restart_policy: always
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_options:
+              - AutoUpdate=registry
+              - |
+                [Install]
+                WantedBy=default.target
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-custom
+            image: alpine:3.19
+            state: quadlet
+            command: sleep 2d
+            env:
+              QUADLET_MULTI: checkmode
+            publish:
+              - "19091:81"
+            volumes:
+              - /tmp:/custom
+            restart_policy: on-failure
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-custom-file
+            quadlet_file_mode: "0644"
+            quadlet_options:
+              - AutoUpdate=local
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-suffix
+            image: alpine
+            state: quadlet
+            command: sleep 3d
+            env:
+              QUADLET_MULTI: suffix
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            quadlet_filename: quadlet-multi-suffix-file.container
+            quadlet_file_mode: "0600"
+            executable: "{{ test_executable | default('podman') }}"
+      check_mode: true
+      register: quadlet_multi_check
+
+    - name: Stat quadlet file after check mode run
+      ansible.builtin.stat:
+        path: "{{ quadlet_test_dir }}/quadlet-multi-custom-file.container"
+        checksum_algorithm: sha256
+      register: quadlet_stat_check
+
+    - name: Assert check mode reports the change without writing the file
+      ansible.builtin.assert:
+        that:
+          - quadlet_multi_check is changed
+          - "'QUADLET_MULTI=checkmode' in quadlet_multi_check.diff.after"
+          - quadlet_stat_check.stat.checksum == quadlet_stat_after.results[1].stat.checksum
+        fail_msg: Quadlet check mode test failed!
+        success_msg: Quadlet check mode test passed!
+
+    # Mixed states in one task: quadlet + started + absent.
+    - name: Create container to be removed by the mixed-state task
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-absent
+            image: alpine
+            state: present
+            command: sleep 1d
+            executable: "{{ test_executable | default('podman') }}"
+
+    - name: Run mixed quadlet, started and absent containers in one task
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-mixed
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            quadlet_dir: "{{ quadlet_test_dir }}"
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-started
+            image: alpine
+            state: started
+            command: sleep 1d
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-absent
+            state: absent
+            executable: "{{ test_executable | default('podman') }}"
+      register: quadlet_mixed
+
+    - name: Check mixed-state quadlet file
+      ansible.builtin.stat:
+        path: "{{ quadlet_test_dir }}/quadlet-multi-mixed.container"
+      register: quadlet_mixed_file
+
+    - name: Get info about the absent container
+      containers.podman.podman_container_info:
+        executable: "{{ test_executable | default('podman') }}"
+        name: quadlet-multi-absent
+      register: quadlet_absent_info
+
+    - name: Assert mixed quadlet, started and absent states
+      ansible.builtin.assert:
+        that:
+          - quadlet_mixed is changed
+          - quadlet_mixed_file.stat.exists
+          - quadlet_mixed.containers | length == 1
+          - "'quadlet-multi-started' in quadlet_mixed.containers[0]['Name']"
+          - quadlet_mixed.containers[0]['State']['Running']
+          - quadlet_absent_info.containers == []
+        fail_msg: Mixed quadlet/started/absent test failed!
+        success_msg: Mixed quadlet/started/absent test passed!
+
+    # quadlet_dir with ~ is expanded, and without quadlet_dir the file
+    # goes to the default quadlet directory (~/.config/containers/systemd
+    # for non-root users).
+    - name: Create quadlet containers with tilde and default quadlet_dir
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-tilde
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            quadlet_dir: "{{ quadlet_tilde_dir }}"
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-default-dir
+            image: alpine
+            state: quadlet
+            command: sleep 1d
+            executable: "{{ test_executable | default('podman') }}"
+      register: quadlet_dirs
+
+    - name: Check tilde and default quadlet_dir files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ quadlet_tilde_dir }}/quadlet-multi-tilde.container"
+        - "{{ quadlet_default_dir }}/quadlet-multi-default-dir.container"
+      register: quadlet_dir_files
+
+    - name: Assert tilde expansion and default quadlet_dir
+      ansible.builtin.assert:
+        that:
+          - quadlet_dirs is changed
+          - quadlet_dir_files.results[0].stat.exists
+          - quadlet_dir_files.results[1].stat.exists
+          - "'quadlet-multi-tilde:' in quadlet_dirs.diff.after"
+          - "'quadlet-multi-default-dir:' in quadlet_dirs.diff.after"
+        fail_msg: Tilde/default quadlet_dir test failed!
+        success_msg: Tilde/default quadlet_dir test passed!
+
+  always:
+    - name: Delete mixed-state containers leftovers from quadlet tests
+      containers.podman.podman_containers:
+        containers:
+          - name: quadlet-multi-started
+            state: absent
+            executable: "{{ test_executable | default('podman') }}"
+          - name: quadlet-multi-absent
+            state: absent
+            executable: "{{ test_executable | default('podman') }}"
+
+    - name: Remove quadlet test directories and default-dir file
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ quadlet_test_dir | default('/nonexistent-podman-containers-quadlet-test') }}"
+        - "{{ quadlet_tilde_dir | default('~/podman-containers-quadlet-test') }}"
+        - >-
+          {{ quadlet_default_dir | default('~/.config/containers/systemd') }}/quadlet-multi-default-dir.container
