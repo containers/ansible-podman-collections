@@ -410,6 +410,16 @@ class Connection(ConnectionBase):
         cat_cmd = ["run", self._container_id, "cat", in_path]
         self._run_buildah_command(cat_cmd, output_file=out_path, include_container=False)
 
+    def reset(self):
+        """Reset the connection.
+
+        Every operation runs a fresh command, so there is no persistent
+        session to reset. This is a no-op: it keeps the mount point, does
+        not trigger auto_commit, and prevents the "Reset is not implemented
+        for this connection" warning from wait_for_connection.
+        """
+        pass
+
     def close(self):
         """Close connection and cleanup resources"""
         super(Connection, self).close()

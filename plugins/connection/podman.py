@@ -386,6 +386,16 @@ class Connection(ConnectionBase):
         copy_cmd = ["cp", "--pause=false", f"{self._container_id}:{in_path}", out_path]
         self._run_podman_command(copy_cmd, include_container=False, check_rc=True)
 
+    def reset(self):
+        """Reset the connection.
+
+        Every operation runs a fresh command, so there is no persistent
+        session to reset. This is a no-op: it keeps the mount point and
+        prevents the "Reset is not implemented for this connection"
+        warning from wait_for_connection.
+        """
+        pass
+
     def close(self):
         """Close connection and cleanup resources"""
         super(Connection, self).close()
