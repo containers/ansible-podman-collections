@@ -717,6 +717,9 @@
         name: testidempod
         state: absent
 
+- name: Test podman_containers quadlet state
+  include_tasks: quadlet.yml
+
 - name: Test containers module for root
   include_tasks: root-multi.yml
   vars:
