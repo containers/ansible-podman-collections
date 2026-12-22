@@ -509,8 +509,20 @@ class NetworkQuadlet(Quadlet):
         Custom parameter processing for network-specific parameters.
         """
         # Work on params in params_map and convert them to a right form
+        params["global_args"] = []
+        params["podman_args"] = []
+
         if params["debug"]:
             params["global_args"].append("--log-level debug")
+        if params["net_config"]:
+            # Quadlet pairs these keys by their order, like "podman network create" does
+            for key in ("subnet", "gateway", "ip_range"):
+                params[key] = [net[key] for net in params["net_config"] if net.get(key)]
+        if params["macvlan"]:
+            params["podman_args"].append(f"--macvlan {params['macvlan']}")
+        if params["route"]:
+            for route in params["route"]:
+                params["podman_args"].append(f"--route {route}")
         if params["label"]:
             params["label"] = ["%s=%s" % (k, v) for k, v in params["label"].items()]
         if params["opt"]:
