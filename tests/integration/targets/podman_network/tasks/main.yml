@@ -832,6 +832,43 @@
           - quad3 is changed
           - "'10.123.15.0' in quad3.diff.after"
 
+    - name: Create quadlet network file with net_config and routes
+      containers.podman.podman_network: &quadlet_net_config
+        executable: "{{ test_executable | default('podman') }}"
+        name: testnetconf
+        state: quadlet
+        debug: true
+        net_config:
+          - subnet: 10.90.0.0/24
+            gateway: 10.90.0.1
+          - subnet: fd00:90::/64
+            gateway: fd00:90::1
+        route:
+          - 10.1.0.0/16,10.90.0.2
+        quadlet_dir: /tmp
+
+    - name: Create quadlet network file with net_config and routes again
+      containers.podman.podman_network: *quadlet_net_config
+      register: quad_net_config
+
+    - name: Read the quadlet network file
+      slurp:
+        src: /tmp/testnetconf.network
+      register: quad_net_config_file
+
+    - name: Check net_config and routes in the quadlet network file
+      assert:
+        that:
+          - quad_net_config is not changed
+          - item in (quad_net_config_file.content | b64decode).splitlines()
+      loop:
+        - "Subnet=10.90.0.0/24"
+        - "Subnet=fd00:90::/64"
+        - "Gateway=10.90.0.1"
+        - "Gateway=fd00:90::1"
+        - "PodmanArgs=--route 10.1.0.0/16,10.90.0.2"
+        - "GlobalArgs=--log-level debug"
+
     # ===== label parameter tests =====
     - name: Remove label test network
       containers.podman.podman_network:

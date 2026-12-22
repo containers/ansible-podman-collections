@@ -12,6 +12,7 @@ from ansible_collections.containers.podman.plugins.module_utils.podman.podman_co
 )
 from ansible_collections.containers.podman.plugins.module_utils.podman.quadlet import (
     ContainerQuadlet,
+    NetworkQuadlet,
 )
 from ansible_collections.containers.podman.plugins.modules.podman_containers import combine
 
@@ -136,3 +137,45 @@ def test_quadlet_dir_expands_user(tmp_path, monkeypatch):
     outer = {"containers": [params], "debug": False}
     run_containers_quadlet(params, outer, tmp_path)
     assert (tmp_path / "q" / "custom.container").exists()
+
+
+def network_content(**overrides):
+    params = dict.fromkeys(["debug", "label", "macvlan", "net_config", "opt", "quadlet_options", "route"])
+    params.update({"name": "testnet"})
+    params.update(overrides)
+    return NetworkQuadlet(params).create_quadlet_content()
+
+
+def test_network_quadlet_net_config():
+    content = network_content(
+        net_config=[
+            {"subnet": "10.90.0.0/24", "gateway": "10.90.0.1", "ip_range": "10.90.0.128/25"},
+            {"subnet": "fd00:90::/64", "gateway": "fd00:90::1", "ip_range": None},
+        ]
+    )
+    assert content.splitlines() == [
+        "[Network]",
+        "NetworkName=testnet",
+        "Gateway=10.90.0.1",
+        "Gateway=fd00:90::1",
+        "Subnet=10.90.0.0/24",
+        "Subnet=fd00:90::/64",
+        "IPRange=10.90.0.128/25",
+    ]
+
+
+@pytest.mark.parametrize(
+    "option, value, lines",
+    [
+        ("macvlan", "eth0", ["PodmanArgs=--macvlan eth0"]),
+        (
+            "route",
+            ["10.1.0.0/16,10.90.0.2", "10.2.0.0/16,10.90.0.2,50"],
+            ["PodmanArgs=--route 10.1.0.0/16,10.90.0.2", "PodmanArgs=--route 10.2.0.0/16,10.90.0.2,50"],
+        ),
+        ("debug", True, ["GlobalArgs=--log-level debug"]),
+    ],
+)
+def test_network_quadlet_args(option, value, lines):
+    content = network_content(**{option: value})
+    assert content.splitlines() == ["[Network]", "NetworkName=testnet"] + lines
