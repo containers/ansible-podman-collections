@@ -100,7 +100,10 @@ options:
     type: str
   macvlan:
     description:
-      - Create a Macvlan connection based on this device
+      - Create a Macvlan connection based on this device.
+        It is the same as I(driver=macvlan) with I(opt.parent) set to this device,
+        so I(driver) must be C(macvlan) or not set, and I(opt.parent) must be
+        this device or not set.
     type: str
   net_config:
     description:
@@ -411,7 +414,14 @@ class PodmanNetworkModuleParams:
         return c
 
     def addparam_macvlan(self, c):
-        return c + ["--macvlan", self.params["macvlan"]]
+        # "podman network create --macvlan" was removed in podman 6.0,
+        # so use the native driver and parent options instead.
+        # addparam_driver and addparam_opt add them when the user set them.
+        if not self.params["driver"]:
+            c += ["--driver", "macvlan"]
+        if not (self.params["opt"] or {}).get("parent"):
+            c += ["--opt", "parent=%s" % self.params["macvlan"]]
+        return c
 
     def addparam_net_config(self, c):
         for net in self.params["net_config"]:
@@ -726,7 +736,11 @@ class PodmanNetworkDiff:
             return self._diff_update_and_compare("subnet", before, after)
 
     def diffparam_macvlan(self):
-        before = after = ""
+        after = self.params["macvlan"]
+        if not after or LooseVersion(self.version) < LooseVersion("4.0.0"):
+            return False
+        # Podman stores the macvlan device as the top-level "network_interface"
+        before = self.info.get("network_interface") if self.info.get("driver") == "macvlan" else None
         return self._diff_update_and_compare("macvlan", before, after)
 
     def diffparam_opt(self):
@@ -937,8 +951,20 @@ class PodmanNetworkManager:
         process_action()
         self.module.fail_json(msg="Unexpected logic error happened, please contact maintainers ASAP!")
 
+    def check_macvlan(self):
+        """Fail when macvlan conflicts with the driver or opt.parent."""
+        params = self.module.params
+        if not params["macvlan"]:
+            return
+        if params["driver"] not in (None, "macvlan"):
+            self.module.fail_json(msg="macvlan requires the driver to be 'macvlan' or not set.")
+        parent = (params["opt"] or {}).get("parent")
+        if parent and parent != params["macvlan"]:
+            self.module.fail_json(msg="macvlan and opt.parent must be the same device when both are set.")
+
     def make_present(self):
         """Run actions if desired state is 'started'."""
+        self.check_macvlan()
         if not self.network.exists:
             self.network.create()
             self.results["actions"].append("created %s" % self.network.name)
@@ -962,8 +988,7 @@ class PodmanNetworkManager:
         self.module.exit_json(**self.results)
 
     def make_quadlet(self):
-        if self.module.params["macvlan"] and self.module.params["driver"] not in (None, "macvlan"):
-            self.module.fail_json(msg="macvlan requires the driver to be 'macvlan' or not set.")
+        self.check_macvlan()
         results_update = create_quadlet_state(self.module, "network")
         self.results.update(results_update)
         self.module.exit_json(**self.results)
