@@ -962,6 +962,8 @@ class PodmanNetworkManager:
         self.module.exit_json(**self.results)
 
     def make_quadlet(self):
+        if self.module.params["macvlan"] and self.module.params["driver"] not in (None, "macvlan"):
+            self.module.fail_json(msg="macvlan requires the driver to be 'macvlan' or not set.")
         results_update = create_quadlet_state(self.module, "network")
         self.results.update(results_update)
         self.module.exit_json(**self.results)
