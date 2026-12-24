@@ -7,6 +7,11 @@
     - registry.k8s.io/pause
     - registry.k8s.io/coredns/coredns:v1.9.3
 
+- name: Remove the archive from earlier runs
+  file:
+    path: /tmp/image.tar
+    state: absent
+
 - name: Save image
   containers.podman.podman_save:
     executable: "{{ test_executable | default('podman') }}"
@@ -24,6 +29,20 @@
   assert:
     that:
       - img.stat.exists
+      - saved_docker is changed
+
+- name: Save image again without force to the existing file
+  containers.podman.podman_save:
+    executable: "{{ test_executable | default('podman') }}"
+    image: registry.k8s.io/pause
+    dest: /tmp/image.tar
+    force: false
+  register: saved_docker_again
+
+- name: Check that the existing file is kept
+  assert:
+    that:
+      - saved_docker_again is not changed
 
 - name: Save Force image
   containers.podman.podman_save:
