@@ -203,7 +203,7 @@ jobs:
           if [ -d "tests/integration/targets/connection_buildah_advanced" ]; then
             echo "Running advanced buildah connection tests..."
             cd tests/integration/targets/connection_buildah_advanced
-            ANSIBLECMD=~/.local/bin/ansible-playbook ./runme.sh || echo "Advanced tests skipped or failed"
+            ANSIBLECMD=~/.local/bin/ansible-playbook ./runme.sh
             cd -
           fi
         shell: bash

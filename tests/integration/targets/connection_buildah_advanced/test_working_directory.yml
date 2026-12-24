@@ -1,0 +1,26 @@
+---
+# Run with: -e ansible_buildah_working_directory=/home
+# Extra vars override task vars, so this check can't share a playbook with
+# tasks that set their own ansible_buildah_working_directory.
+- hosts: "{{ target_hosts }}"
+  gather_facts: false
+  tasks:
+    - name: Read the working directory
+      raw: pwd
+      register: workdir
+
+    - name: Create a file with a relative path
+      raw: echo content > test_workdir_file.txt
+
+    - name: Read the file from the working directory
+      raw: cat /home/test_workdir_file.txt
+      register: workdir_file
+
+    - name: Remove the file
+      raw: rm -f /home/test_workdir_file.txt
+
+    - name: Check the working directory was used
+      assert:
+        that:
+          - workdir.stdout | trim == '/home'
+          - workdir_file.stdout | trim == 'content'
