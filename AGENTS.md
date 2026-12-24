@@ -4,7 +4,7 @@ Project docs: [README.md](README.md) (usage and requirements), [CONTRIBUTING.md]
 
 ## Fixing bugs and extending existing modules
 
-- Prefer focused fixes: the collection is in maintenance mode. Preserve behavior on older Podman versions; guard new CLI flags using the existing version-check helpers.
+- Prefer focused fixes. Preserve behavior on older Podman versions; guard new CLI flags using the existing version-check helpers.
 - Container and pod arguments use convention-based dispatch: `construct_command_from_params()` and `is_different()` discover `addparam_*` and `diffparam_*` methods by name through reflection. For a new option, update the argument spec (`ARGUMENTS_SPEC_CONTAINER` / `ARGUMENTS_SPEC_POD`), add `addparam_<option>` to `PodmanModuleParams` / `PodmanPodModuleParams`, add the corresponding `diffparam_<option>` to `PodmanContainerDiff` / `PodmanPodDiff` where comparable, plus module documentation. Because dispatch is by name, nothing errors when a method is absent: an argument spec alone can accept an option that is silently omitted from the CLI command.
 - Check `plugins/module_utils/podman/quadlet.py` when changing an option supported by `state=quadlet`; CLI handling and Quadlet generation are separate paths. Reuse `_diff_generic` for values represented in inspect's `CreateCommand`, checking whether Podman normalizes the value before comparing it.
 - Preserve the module's `executable` parameter through every command path, including inspect, version checks and cleanup; avoid introducing hardcoded `podman` calls that bypass the selected binary.
