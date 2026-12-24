@@ -2,6 +2,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import copy
 import os
 
 import pytest
@@ -140,7 +141,7 @@ def test_quadlet_dir_expands_user(tmp_path, monkeypatch):
 
 
 def network_content(**overrides):
-    params = dict.fromkeys(["debug", "label", "macvlan", "net_config", "opt", "quadlet_options", "route"])
+    params = dict.fromkeys(["debug", "driver", "label", "macvlan", "net_config", "opt", "quadlet_options", "route"])
     params.update({"name": "testnet"})
     params.update(overrides)
     return NetworkQuadlet(params).create_quadlet_content()
@@ -164,10 +165,39 @@ def test_network_quadlet_net_config():
     ]
 
 
+def test_network_quadlet_ip_range_stays_with_its_subnet():
+    params = dict.fromkeys(["debug", "label", "macvlan", "opt", "quadlet_options", "route", "subnet"])
+    params.update(
+        name="testnet",
+        net_config=[
+            {"subnet": "10.1.0.0/24", "gateway": "10.1.0.1", "ip_range": None},
+            {"subnet": "10.2.0.0/24", "gateway": "10.2.0.1", "ip_range": "10.2.0.128/25"},
+        ],
+    )
+    before = copy.deepcopy(params)
+    assert NetworkQuadlet(params).create_quadlet_content().splitlines() == [
+        "[Network]",
+        "NetworkName=testnet",
+        "Gateway=10.2.0.1",
+        "Gateway=10.1.0.1",
+        "Subnet=10.2.0.0/24",
+        "Subnet=10.1.0.0/24",
+        "IPRange=10.2.0.128/25",
+    ]
+    assert params == before
+
+
+def test_network_quadlet_macvlan_keeps_other_options():
+    content = network_content(macvlan="eth0", opt={"mtu": 1400, "parent": None})
+    assert "Driver=macvlan" in content.splitlines()
+    assert "Options=mtu=1400" in content.splitlines()
+    assert "Options=parent=eth0" in content.splitlines()
+
+
 @pytest.mark.parametrize(
     "option, value, lines",
     [
-        ("macvlan", "eth0", ["PodmanArgs=--macvlan eth0"]),
+        ("macvlan", "eth0", ["Driver=macvlan", "Options=parent=eth0"]),
         (
             "route",
             ["10.1.0.0/16,10.90.0.2", "10.2.0.0/16,10.90.0.2,50"],

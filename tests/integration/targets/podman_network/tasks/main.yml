@@ -832,6 +832,11 @@
           - quad3 is changed
           - "'10.123.15.0' in quad3.diff.after"
 
+    - name: Remove the quadlet network file for net_config
+      file:
+        path: /tmp/testnetconf.network
+        state: absent
+
     - name: Create quadlet network file with net_config and routes
       containers.podman.podman_network: &quadlet_net_config
         executable: "{{ test_executable | default('podman') }}"
@@ -846,6 +851,7 @@
         route:
           - 10.1.0.0/16,10.90.0.2
         quadlet_dir: /tmp
+      register: quad_net_config_first
 
     - name: Create quadlet network file with net_config and routes again
       containers.podman.podman_network: *quadlet_net_config
@@ -859,6 +865,7 @@
     - name: Check net_config and routes in the quadlet network file
       assert:
         that:
+          - quad_net_config_first is changed
           - quad_net_config is not changed
           - item in (quad_net_config_file.content | b64decode).splitlines()
       loop:
@@ -868,6 +875,28 @@
         - "Gateway=fd00:90::1"
         - "PodmanArgs=--route 10.1.0.0/16,10.90.0.2"
         - "GlobalArgs=--log-level debug"
+
+    - name: Create quadlet network file with macvlan and another driver
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: testnetconf
+        state: quadlet
+        driver: bridge
+        macvlan: eth0
+        quadlet_dir: /tmp
+      register: quad_macvlan
+      ignore_errors: true
+
+    - name: Check that macvlan with another driver fails
+      assert:
+        that:
+          - quad_macvlan is failed
+          - "'macvlan requires the driver' in quad_macvlan.msg"
+
+    - name: Remove the quadlet network file for net_config
+      file:
+        path: /tmp/testnetconf.network
+        state: absent
 
     # ===== label parameter tests =====
     - name: Remove label test network
