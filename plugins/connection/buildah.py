@@ -295,7 +295,11 @@ class Connection(ConnectionBase):
 
         display.vvv(f"EXEC: {cmd}", host=self._container_id)
 
-        cmd_args_list = shlex.split(to_native(cmd, errors="surrogate_or_strict"))
+        # Run the command through the shell like the ssh and docker connections do.
+        # Raw commands are not wrapped by Ansible, so pipes, redirects and
+        # variables in them only work when a shell interprets them.
+        executable = self._play_context.executable or "/bin/sh"
+        cmd_args_list = [executable, "-c", to_native(cmd, errors="surrogate_or_strict")]
         run_cmd = ["run"]
         # Handle user specification
         if self.get_option("remote_user") and self.get_option("remote_user") != "root":
