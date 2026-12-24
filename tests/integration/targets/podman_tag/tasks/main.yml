@@ -6,6 +6,12 @@
         executable: "{{ test_executable | default('podman') }}"
         name: docker.io/library/alpine
 
+    # Another tag of the same repository must not break idempotency
+    - name: Pull another tag of the same image
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine:3.19
+
     - name: Tag image
       containers.podman.podman_tag:
         executable: "{{ test_executable | default('podman') }}"
@@ -67,5 +73,6 @@
         state: absent
       loop:
         - docker.io/library/alpine
+        - docker.io/library/alpine:3.19
         - localhost/openjdk8
         - localhost/jdk8
