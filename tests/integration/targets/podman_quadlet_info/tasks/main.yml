@@ -11,6 +11,24 @@
     - name: Print podman version
       debug: var=podman_v.stdout
 
+    # "podman quadlet" commands exist since Podman 5.6
+    - name: Check that podman_quadlet_info fails clearly on Podman older than 5.6
+      when: podman_version is version('5.6', '<')
+      block:
+        - name: Run podman_quadlet_info on Podman older than 5.6
+          containers.podman.podman_quadlet_info:
+          register: quadlet_old_podman
+          ignore_errors: true
+
+        - name: Check the error message
+          assert:
+            that:
+              - quadlet_old_podman is failed
+              - "'podman_quadlet_info requires Podman 5.6.0 or newer' in quadlet_old_podman.msg"
+
+        - name: Skip the rest of the tests on Podman older than 5.6
+          meta: end_host
+
     - name: Define quadlet user dir
       set_fact:
         quadlet_user_dir: "{{ ansible_env.HOME }}/.config/containers/systemd"

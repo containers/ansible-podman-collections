@@ -16,6 +16,8 @@ short_description: Gather information about Podman Quadlets
 description:
   - List installed Podman Quadlets or print one quadlet content using C(podman quadlet list/print).
   - Gather information about Podman Quadlets available on the system.
+requirements:
+  - podman >= 5.6.0
 options:
   name:
     description:
@@ -109,6 +111,7 @@ import json
 import os
 
 from ansible.module_utils.basic import AnsibleModule  # noqa: F402
+from ..module_utils.podman.common import require_podman_version  # noqa: F402
 
 try:
     from ansible.module_utils.common.text.converters import to_native  # noqa: F402
@@ -242,6 +245,7 @@ def main():
     )
 
     executable = module.get_bin_path(module.params["executable"], required=True)
+    require_podman_version(module, "5.6.0", "podman_quadlet_info")
 
     if module.params.get("name"):
         result = _print_quadlet(module, executable)

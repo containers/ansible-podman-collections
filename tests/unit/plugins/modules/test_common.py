@@ -2,10 +2,13 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from unittest.mock import Mock
+
 import pytest
 
 from ansible_collections.containers.podman.plugins.module_utils.podman.common import (
     lower_keys,
+    require_podman_version,
     run_generate_systemd_command,
 )
 
@@ -66,3 +69,31 @@ def test_run_generate_systemd_command_without_restart_policy():
     module_params = {"executable": "podman", "debug": False, "generate_systemd": {}}
     run_generate_systemd_command(module, module_params, "ctr", "4.9.0")
     assert "--restart-policy" not in module.commands[0]
+
+
+@pytest.mark.parametrize(
+    "version_output, fails",
+    [
+        ("podman version 4.9.3", True),
+        ("podman version 5.5.2", True),
+        ("podman version 5.6.0", False),
+        ("podman version 5.7.0-dev", False),
+        ("podman version 6.3.0-dev", False),
+    ],
+)
+def test_require_podman_version(version_output, fails):
+    module = Mock()
+    module.params = {"executable": "podman"}
+    module.run_command.return_value = (0, version_output, "")
+    require_podman_version(module, "5.6.0", "some_feature")
+    assert module.fail_json.called is fails
+    if fails:
+        assert "some_feature requires Podman 5.6.0 or newer" in module.fail_json.call_args.kwargs["msg"]
+
+
+def test_require_podman_version_unknown_version_does_not_fail():
+    module = Mock()
+    module.params = {"executable": "podman"}
+    module.run_command.return_value = (127, "", "podman: not found")
+    assert require_podman_version(module, "5.6.0", "some_feature") is None
+    assert not module.fail_json.called

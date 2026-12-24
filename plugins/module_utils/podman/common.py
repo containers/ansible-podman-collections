@@ -357,6 +357,18 @@ def get_podman_version(module, fail=True):
     return out.split("version")[1].strip()
 
 
+def require_podman_version(module, minimum, feature):
+    """Fail with a clear message when Podman is older than ``minimum``.
+
+    Without this, older Podman versions fail with an "unknown flag" error.
+    Returns the detected version, or None when it cannot be detected.
+    """
+    version = get_podman_version(module, fail=False)
+    if version and LooseVersion(version) < LooseVersion(minimum):
+        module.fail_json(msg="%s requires Podman %s or newer, but found Podman %s" % (feature, minimum, version))
+    return version
+
+
 def createcommand(argument, info_config, boolean_type=False):
     """Returns list of values for given argument from CreateCommand
     from Podman container inspect output.
