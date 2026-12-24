@@ -1,0 +1,15 @@
+---
+# Run with: -e '{"ansible_podman_extra_env": {"CUSTOM_TEST": "value", "DEBUG": "true"}}'
+# Extra vars override task vars, so this check can't share a playbook with
+# tasks that set their own ansible_podman_extra_env.
+- hosts: "{{ target_hosts }}"
+  gather_facts: false
+  tasks:
+    - name: Read the environment variables passed with extra vars
+      raw: printenv CUSTOM_TEST DEBUG
+      register: custom_env
+
+    - name: Check the environment variables reached the container
+      assert:
+        that:
+          - custom_env.stdout_lines == ['value', 'true']

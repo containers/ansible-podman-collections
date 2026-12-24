@@ -15,6 +15,7 @@ function run_ansible {
 function run_configuration_test {
     local config_name="$1"
     local extra_vars="$2"
+    shift 2
     echo "Testing configuration: $config_name"
 
     ${SUDO:-} ${ANSIBLECMD:-ansible-playbook} test_advanced_features.yml -i "test_connection.inventory" \
@@ -26,7 +27,7 @@ function run_configuration_test {
 echo "=== Running Enhanced Podman Connection Tests ==="
 
 # Create a container
-${SUDO} podman run -d --name "podman-container" python:3.10-alpine sleep 1d
+${SUDO:-} podman run -d --name "podman-container" python:3.10-alpine sleep 1d
 
 # Test 1: Basic functionality with new features
 echo "Test 1: Basic advanced features"
@@ -50,7 +51,10 @@ run_configuration_test "root_user" "ansible_user=root" "$@"
 
 # Test 6: Custom environment variables
 echo "Test 6: Custom environment variables"
-run_configuration_test "custom_env" "ansible_podman_extra_env={'CUSTOM_TEST': 'value', 'DEBUG': 'true'}" "$@"
+${SUDO:-} ${ANSIBLECMD:-ansible-playbook} test_extra_env.yml -i "test_connection.inventory" \
+    -e target_hosts="podman_advanced" \
+    -e '{"ansible_podman_extra_env": {"CUSTOM_TEST": "value", "DEBUG": "true"}}' \
+    "$@"
 
 # Test 7: Verify plugin identification
 echo "Test 7: Plugin identification verification"

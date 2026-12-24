@@ -13,9 +13,11 @@
         flat: true
       register: r
       ignore_errors: true
+      # A missing container is a connection failure, which makes the host unreachable
+      ignore_unreachable: true
 
     - name: Assert ContainerNotFoundError surfaced
       assert:
         that:
-          - r is failed
+          - r is unreachable or r is failed
           - r.msg is search("Container .* not found")
