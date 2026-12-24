@@ -887,11 +887,25 @@
       register: quad_macvlan
       ignore_errors: true
 
-    - name: Check that macvlan with another driver fails
+    - name: Create quadlet network file with macvlan and another opt parent
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: testnetconf
+        state: quadlet
+        macvlan: eth0
+        opt:
+          parent: eth1
+        quadlet_dir: /tmp
+      register: quad_macvlan_parent
+      ignore_errors: true
+
+    - name: Check that macvlan with another driver or opt parent fails
       assert:
         that:
           - quad_macvlan is failed
           - "'macvlan requires the driver' in quad_macvlan.msg"
+          - quad_macvlan_parent is failed
+          - "'must be the same device' in quad_macvlan_parent.msg"
 
     - name: Remove the quadlet network file for net_config
       file:
@@ -1180,6 +1194,82 @@
       containers.podman.podman_network:
         executable: "{{ test_executable | default('podman') }}"
         name: test-default-mode-net
+        state: absent
+
+    # ===== macvlan parameter tests =====
+    - name: Remove macvlan test network
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-macvlan-net
+        state: absent
+
+    - name: Create macvlan network
+      containers.podman.podman_network: &macvlan_net
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-macvlan-net
+        state: present
+        macvlan: lo
+        net_config:
+          - subnet: 10.130.0.0/24
+            gateway: 10.130.0.1
+      register: macvlan_net1
+
+    - name: Create macvlan network again
+      containers.podman.podman_network: *macvlan_net
+      register: macvlan_net2
+
+    - name: Create the same network with driver and opt parent
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-macvlan-net
+        state: present
+        driver: macvlan
+        opt:
+          parent: lo
+        net_config:
+          - subnet: 10.130.0.0/24
+            gateway: 10.130.0.1
+      register: macvlan_net3
+
+    - name: Create macvlan network with another driver
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-macvlan-net
+        state: present
+        driver: bridge
+        macvlan: lo
+      register: macvlan_driver
+      ignore_errors: true
+
+    - name: Create macvlan network with another opt parent
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-macvlan-net
+        state: present
+        macvlan: lo
+        opt:
+          parent: eth0
+      register: macvlan_parent
+      ignore_errors: true
+
+    - name: Check macvlan network
+      assert:
+        that:
+          - macvlan_net1 is changed
+          - "'--macvlan' not in macvlan_net1.podman_actions | join(' ')"
+          - macvlan_net1.network.driver == 'macvlan'
+          - macvlan_net1.network.network_interface == 'lo'
+          - macvlan_net2 is not changed
+          - macvlan_net3 is not changed
+          - macvlan_driver is failed
+          - "'macvlan requires the driver' in macvlan_driver.msg"
+          - macvlan_parent is failed
+          - "'must be the same device' in macvlan_parent.msg"
+
+    - name: Remove macvlan test network
+      containers.podman.podman_network:
+        executable: "{{ test_executable | default('podman') }}"
+        name: test-macvlan-net
         state: absent
 
     - name: Test ip_range diff
