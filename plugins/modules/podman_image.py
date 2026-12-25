@@ -57,6 +57,7 @@ DOCUMENTATION = r"""
         - Pull policy for the image. C(always) always pulls, C(missing) pulls
           only if not present locally, C(never) never pulls, C(newer) pulls
           only if the registry has a newer version.
+        - Requires Podman 5.6.0 or newer.
       type: str
       choices:
         - always
@@ -66,11 +67,13 @@ DOCUMENTATION = r"""
     retry:
       description:
         - Number of times to retry pulling or pushing an image in case of failure.
+        - Requires Podman 5.0.0 or newer.
       type: int
     retry_delay:
       description:
         - Delay between retries for pulling or pushing an image.
           Accepts a time string like '5s' or '1m'.
+        - Requires Podman 5.0.0 or newer.
       type: str
     push:
       description: Whether or not to push an image.
@@ -486,6 +489,7 @@ RETURN = r"""
 """
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.podman.common import require_podman_version  # noqa: E402
 from ..module_utils.podman.quadlet import (
     create_quadlet_state,
 )
@@ -585,6 +589,11 @@ def main():
     if module.params["state"] == "quadlet":  # type: ignore
         results = create_quadlet_state(module, "image")
         module.exit_json(**results)
+
+    if module.params["pull_policy"]:
+        require_podman_version(module, "5.6.0", "pull_policy")
+    if module.params["retry"] is not None or module.params["retry_delay"]:
+        require_podman_version(module, "5.0.0", "retry and retry_delay")
 
     try:
         manager = PodmanImageManager(module)

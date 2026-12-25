@@ -110,8 +110,11 @@ def save(module, executable):
                 remove_file_or_dir(dest)
             except Exception as e:
                 module.fail_json(msg="Error deleting %s path: %s" % (dest, e))
+    elif os.path.exists(module.params["dest"]):
+        # Without force an existing destination is kept as is
+        return False, "", ""
     else:
-        changed = not os.path.exists(module.params["dest"])
+        changed = True
     if module.check_mode:
         return changed, "", ""
     rc, out, err = module.run_command(command)

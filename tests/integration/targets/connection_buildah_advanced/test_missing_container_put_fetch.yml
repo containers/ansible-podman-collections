@@ -12,6 +12,8 @@
         dest: /root/a.txt
       register: r_put
       ignore_errors: true
+      # A missing container is a connection failure, which makes the host unreachable
+      ignore_unreachable: true
 
     - name: Fetch should fail
       fetch:
@@ -20,10 +22,12 @@
         flat: true
       register: r_fetch
       ignore_errors: true
+      # A missing container is a connection failure, which makes the host unreachable
+      ignore_unreachable: true
 
     - assert:
         that:
-          - r_put is failed
+          - r_put is unreachable or r_put is failed
           - r_put.msg is search("Container .* not found")
-          - r_fetch is failed
+          - r_fetch is unreachable or r_fetch is failed
           - r_fetch.msg is search("Container .* not found")

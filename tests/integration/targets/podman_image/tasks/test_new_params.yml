@@ -2,87 +2,124 @@
 # Tests for new image module parameters: pull_policy, retry, retry_delay,
 # push compression_format, sign_by_sq_fingerprint
 
-# ===== pull_policy tests =====
-- name: Remove alpine image for pull_policy test
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    state: absent
+- name: Get podman version for version dependent tests
+  command: "{{ test_executable | default('podman') }} version --format '{{ '{{' }}.Client.Version{{ '}}' }}'"
+  register: image_podman_version
+  changed_when: false
 
-- name: Pull image with policy=always
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    pull_policy: always
-  register: pull_policy_always
+# pull_policy needs Podman 5.6+ (pull --policy), retry and retry_delay need Podman 5.0+
+- name: Test pull_policy and retry
+  when: image_podman_version.stdout is version('5.6', '>=')
+  block:
+    # ===== pull_policy tests =====
+    - name: Remove alpine image for pull_policy test
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        state: absent
 
-- name: Check image pulled
-  assert:
-    that: pull_policy_always is changed
+    - name: Pull image with policy=always
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: always
+      register: pull_policy_always
 
-- name: Pull image with policy=missing (image exists)
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    pull_policy: missing
-  register: pull_policy_missing
+    - name: Check image pulled
+      assert:
+        that: pull_policy_always is changed
 
-- name: Check policy=missing skipped pull (image exists)
-  assert:
-    that: pull_policy_missing is not changed
+    - name: Pull image with policy=missing (image exists)
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: missing
+      register: pull_policy_missing
 
-- name: Remove alpine for policy=missing test
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    state: absent
+    - name: Check policy=missing skipped pull (image exists)
+      assert:
+        that: pull_policy_missing is not changed
 
-- name: Pull image with policy=missing (image absent)
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    pull_policy: missing
-  register: pull_policy_missing2
+    - name: Remove alpine for policy=missing test
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        state: absent
 
-- name: Check policy=missing pulled (image was absent)
-  assert:
-    that: pull_policy_missing2 is changed
+    - name: Pull image with policy=missing (image absent)
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: missing
+      register: pull_policy_missing2
 
-- name: Pull image with policy=never (image exists)
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    pull_policy: never
-  register: pull_policy_never
+    - name: Check policy=missing pulled (image was absent)
+      assert:
+        that: pull_policy_missing2 is changed
 
-- name: Check policy=never skipped pull
-  assert:
-    that: pull_policy_never is not changed
+    - name: Pull image with policy=never (image exists)
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: never
+      register: pull_policy_never
 
-- name: Pull image with policy=newer (image exists, should check registry)
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    pull_policy: newer
-  register: pull_policy_newer
+    - name: Check policy=never skipped pull
+      assert:
+        that: pull_policy_never is not changed
 
-- name: Check policy=newer result (may or may not change depending on registry)
-  assert:
-    that: pull_policy_newer is success
+    - name: Pull image with policy=newer (image exists, should check registry)
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: newer
+      register: pull_policy_newer
 
-# ===== retry tests =====
-- name: Pull image with retry
-  containers.podman.podman_image:
-    executable: "{{ test_executable | default('podman') }}"
-    name: docker.io/library/alpine
-    pull_policy: always
-    retry: 3
-    retry_delay: "2s"
-  register: pull_retry
+    - name: Check policy=newer result (may or may not change depending on registry)
+      assert:
+        that: pull_policy_newer is success
 
-- name: Check retry pull succeeded
-  assert:
-    that: pull_retry is success
+    # ===== retry tests =====
+    - name: Pull image with retry
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: always
+        retry: 3
+        retry_delay: "2s"
+      register: pull_retry
+
+    - name: Check retry pull succeeded
+      assert:
+        that: pull_retry is success
+
+- name: Test pull_policy and retry fail clearly on older Podman
+  when: image_podman_version.stdout is version('5.6', '<')
+  block:
+    - name: Pull image with pull_policy on Podman older than 5.6
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        pull_policy: always
+      register: pull_policy_old
+      ignore_errors: true
+
+    - name: Pull image with retry on Podman older than 5.0
+      containers.podman.podman_image:
+        executable: "{{ test_executable | default('podman') }}"
+        name: docker.io/library/alpine
+        retry: 3
+      register: retry_old
+      ignore_errors: true
+      when: image_podman_version.stdout is version('5.0', '<')
+
+    - name: Check that the modules fail with a clear message
+      assert:
+        that:
+          - pull_policy_old is failed
+          - "'pull_policy requires Podman 5.6.0 or newer' in pull_policy_old.msg"
+          - retry_old is skipped or retry_old is failed
+          - retry_old is skipped or 'retry and retry_delay requires Podman 5.0.0 or newer' in retry_old.msg
 
 # ===== push compression_format test =====
 - name: Tag alpine for local push test

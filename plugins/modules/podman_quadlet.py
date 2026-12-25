@@ -24,7 +24,7 @@ description:
     Generated units removed from a later version of the file must be removed explicitly with I(state=absent).
   - Directory installs on Podman 6.0+ support nested subdirectories.
 requirements:
-  - podman
+  - podman >= 5.6.0
 options:
   state:
     description:
@@ -228,7 +228,7 @@ from ..module_utils.podman.quadlet import (
     resolve_quadlet_dir,
     QUADLET_SUFFIXES,
 )
-from ..module_utils.podman.common import LooseVersion, get_podman_version
+from ..module_utils.podman.common import LooseVersion, require_podman_version
 
 # Install modes
 MODE_DIR_APP = "dir_app"
@@ -403,7 +403,7 @@ def _build_desired_spec(module, src, extra_files, podman_v6=False):
 class PodmanQuadletManager:
     def __init__(self, module):
         self.module = module
-        self.version = get_podman_version(module, fail=False)
+        self.version = require_podman_version(module, "5.6.0", "podman_quadlet")
         self.podman_v6 = self.version is not None and LooseVersion(self.version) >= LooseVersion("6.0.0")
         self.results = {
             "changed": False,

@@ -23,6 +23,7 @@ function run_ansible {
 function run_configuration_test {
     local config_name="$1"
     local extra_vars="$2"
+    shift 2
     echo "Testing configuration: $config_name"
 
     ${SUDO:-} ${ANSIBLECMD:-ansible-playbook} test_buildah_features.yml -i "test_connection.inventory" \
@@ -54,7 +55,10 @@ run_configuration_test "more_retries" "ansible_buildah_retries=5" "$@"
 
 # Test 5: Custom working directory
 echo "Test 5: Custom working directory"
-run_configuration_test "custom_workdir" "ansible_buildah_working_directory=/home" "$@"
+${SUDO:-} ${ANSIBLECMD:-ansible-playbook} test_working_directory.yml -i "test_connection.inventory" \
+    -e target_hosts="buildah_advanced" \
+    -e ansible_buildah_working_directory=/home \
+    "$@"
 
 # Test 6: Auto-commit enabled
 echo "Test 6: Auto-commit enabled"
@@ -62,7 +66,10 @@ run_configuration_test "auto_commit" "ansible_buildah_auto_commit=true" "$@"
 
 # Test 7: Custom environment variables
 echo "Test 7: Custom environment variables"
-run_configuration_test "custom_env" "ansible_buildah_extra_env={'CUSTOM_BUILD': 'value', 'DEBUG': 'true'}" "$@"
+${SUDO:-} ${ANSIBLECMD:-ansible-playbook} test_extra_env.yml -i "test_connection.inventory" \
+    -e target_hosts="buildah_advanced" \
+    -e '{"ansible_buildah_extra_env": {"CUSTOM_BUILD": "value", "DEBUG": "true"}}' \
+    "$@"
 
 # Test 8: Verify plugin identification
 echo "Test 8: Plugin identification verification"

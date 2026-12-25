@@ -92,7 +92,10 @@ def create_full_qualified_image_name(name):
 
 
 def get_image_id(module, executable, name):
-    command = [executable, "image", "ls", "-q", name]
+    # "podman image ls -q <repo>" lists every tag of the repository, so its
+    # output never matches a single image id when other tags exist locally.
+    # "podman image inspect" resolves the name to exactly one image.
+    command = [executable, "image", "inspect", "--format", "{{.Id}}", name]
     rc, out, err = module.run_command(command)
     if rc != 0:
         return None
